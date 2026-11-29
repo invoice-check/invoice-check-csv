@@ -89,6 +89,81 @@ table.items input {
 }
 .check-note { font-size: 0.9rem; color: #555; margin: 4px 0 0; }
 
+/* Day 4：○×チェック判定 */
+.checks { margin-top: 20px; }
+.checks h3, .accounts h3 { font-size: 1.05rem; margin: 0 0 8px; }
+.check-summary {
+  font-weight: bold;
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+}
+.check-summary.all-ok { color: #137333; background: #e6f4ea; border: 1px solid #a8dab5; }
+.check-summary.has-ng { color: #a50e0e; background: #fce8e6; border: 1px solid #f5a9a2; }
+table.checks-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 8px;
+}
+table.checks-table th, table.checks-table td {
+  border: 1px solid #ddd;
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+}
+table.checks-table th { background: #f0f0ee; }
+table.checks-table td.mark {
+  width: 48px;
+  text-align: center;
+  font-size: 1.3rem;
+  font-weight: bold;
+}
+.mark-ok { color: #137333; }
+.mark-ng { color: #a50e0e; }
+.mark-na { color: #888; }
+.check-disclaimer { font-size: 0.9rem; color: #555; margin: 4px 0 0; }
+
+/* Day 4：仕訳（手修正UI） */
+.accounts { margin-top: 20px; }
+
+/* CSVダウンロード（マネーフォワード形式） */
+#csv-area {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 16px;
+  margin-top: 24px;
+}
+#csv-area h2 { font-size: 1.1rem; margin: 0 0 8px; }
+#csv-download {
+  background: #1a73e8;
+  color: #fff;
+  border: none;
+  padding: 8px 20px;
+  border-radius: 4px;
+  font: inherit;
+  cursor: pointer;
+}
+#csv-download:hover { background: #1765cc; }
+.csv-status { margin: 12px 0 0; }
+.csv-status.ok { color: #137333; }
+.csv-status.error { color: #b3261e; }
+.account-field { margin-bottom: 12px; }
+.account-field label {
+  display: block;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+.account-field select, .account-field input {
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  background: #fff;
+}
+.account-example { font-size: 0.9rem; color: #555; margin: 4px 0 0; }
+
 details.extracted-text { margin-top: 12px; }
 details.extracted-text summary { cursor: pointer; font-weight: bold; }
 details.extracted-text pre {

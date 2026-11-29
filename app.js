@@ -1,5 +1,6 @@
-/* Day 1〜3：PDF読み込み（ドラッグ＆ドロップ／ファイル選択）、
- * PDF.jsによるテキスト抽出（Day 2）、項目抽出結果の表示（Day 3）。
+/* Day 1〜4：PDF読み込み（ドラッグ＆ドロップ／ファイル選択）、
+ * PDF.jsによるテキスト抽出（Day 2）、項目抽出結果の表示（Day 3）、
+ * ○×チェック判定と手修正UI・仕訳入力（Day 4）。
  * すべての処理はブラウザ内で完結する。PDFや抽出データを外部へ送信しない。
  */
 (function () {
@@ -13,6 +14,25 @@
 
   var NTA_URL = 'https://www.invoice-kohyo.nta.go.jp/';
   var UNREADABLE_MESSAGE = 'テキストが抽出できないPDFです。スキャンPDFは現在未対応です';
+
+  // 借方（経費科目）の提案一覧（Day 4）。請求書1件＝仕訳1行。
+  // フリーランスが受け取る請求書で頻出するものから、短い12科目に絞った。
+  // 仕入高・租税公課・支払報酬は入れていない（理由はREADME参照）。
+  var EXPENSE_ACCOUNTS = [
+    { name: '通信費', example: '電話・インターネット・サーバー・ドメイン代' },
+    { name: '外注工賃', example: 'デザイン・ライティング等の業務委託' },
+    { name: '消耗品費', example: '文具・事務用品・小額の備品' },
+    { name: '広告宣伝費', example: '広告出稿・チラシ・名刺印刷' },
+    { name: '旅費交通費', example: '電車・バス・タクシー・出張の交通費' },
+    { name: '地代家賃', example: '事務所・作業場の家賃' },
+    { name: '水道光熱費', example: '電気・ガス・水道' },
+    { name: '支払手数料', example: '振込手数料・決済手数料' },
+    { name: '接待交際費', example: '取引先との飲食・手土産' },
+    { name: '会議費', example: '会議室利用料・会議時の飲食' },
+    { name: '新聞図書費', example: '書籍・雑誌・有料記事' },
+    { name: '雑費', example: '上記に当てはまらない少額の経費' }
+  ];
+  var DEFAULT_CREDIT_ACCOUNT = '未払金';
 
   dropZone.addEventListener('click', function (e) {
     if (e.target !== fileInput) fileInput.click();
@@ -128,6 +148,20 @@
   function renderExtracted(card, fullText) {
     var items = InvoiceExtractor.extractItems(fullText);
 
+    // この請求書の状態。抽出値を手修正すると state.values が更新され、
+    // チェック判定がその場で再計算される。CSV変換（次の作業）もここを参照する。
+    var state = {
+      values: {},
+      debitAccount: '',
+      creditAccount: DEFAULT_CREDIT_ACCOUNT
+    };
+    FIELD_LABELS.forEach(function (pair) {
+      var item = items[pair[0]];
+      state.values[pair[0]] = item ? (item.value || '') : '';
+    });
+    card._invoiceState = state;
+
+    // --- 抽出値テーブル（Day 3、手修正可） ---
     var table = document.createElement('table');
     table.className = 'items';
     var thead = document.createElement('thead');
@@ -160,19 +194,13 @@
       input.value = item.value || '';
       input.placeholder = '抽出できませんでした';
       input.setAttribute('aria-label', label);
+      input.setAttribute('data-key', key);
+      input.addEventListener('input', function () {
+        state.values[key] = input.value;
+        updateChecks();
+      });
       tdValue.appendChild(input);
       if (key === 'registrationNumber' && item.value) {
-        var v = item.validation;
-        var note = document.createElement('p');
-        note.className = 'check-note';
-        if (!v.formatOk) {
-          note.textContent = '形式エラー：T＋13桁の数字ではありません。';
-        } else if (v.checkDigitOk) {
-          note.textContent = 'チェックディジット：一致';
-        } else {
-          note.textContent = 'チェックディジット：不一致（正しい検査用数字は ' + v.expected + ' です）';
-        }
-        tdValue.appendChild(note);
         var link = document.createElement('a');
         link.href = NTA_URL;
         link.target = '_blank';
@@ -192,6 +220,117 @@
     table.appendChild(tbody);
     card.appendChild(table);
 
+    // --- ○×チェック判定（Day 4） ---
+    var checkSection = document.createElement('section');
+    checkSection.className = 'checks';
+    var checkTitle = document.createElement('h3');
+    checkTitle.textContent = 'チェック結果';
+    checkSection.appendChild(checkTitle);
+    var summaryEl = document.createElement('p');
+    summaryEl.className = 'check-summary';
+    checkSection.appendChild(summaryEl);
+    var checkTable = document.createElement('table');
+    checkTable.className = 'checks-table';
+    var checkThead = document.createElement('thead');
+    var checkHeadRow = document.createElement('tr');
+    ['判定', 'チェック項目', '内容'].forEach(function (label) {
+      var th = document.createElement('th');
+      th.textContent = label;
+      checkHeadRow.appendChild(th);
+    });
+    checkThead.appendChild(checkHeadRow);
+    checkTable.appendChild(checkThead);
+    var checkTbody = document.createElement('tbody');
+    checkTable.appendChild(checkTbody);
+    checkSection.appendChild(checkTable);
+    var disclaimer = document.createElement('p');
+    disclaimer.className = 'check-disclaimer';
+    disclaimer.textContent = 'この判定は参考表示です。登録番号は国税庁の公表サイトで最終確認してください。';
+    checkSection.appendChild(disclaimer);
+    card.appendChild(checkSection);
+
+    function updateChecks() {
+      var checks = InvoiceChecker.checkInvoice(state.values);
+      var s = InvoiceChecker.summarize(checks);
+      summaryEl.textContent = '○ ' + s.ok + '件 ／ × ' + s.ng + '件' +
+        (s.na ? ' ／ — ' + s.na + '件' : '') +
+        (s.allOk ? ' — すべてのチェックが○です。' : ' — ×の項目を確認・修正してください。');
+      summaryEl.className = 'check-summary ' + (s.allOk ? 'all-ok' : 'has-ng');
+      while (checkTbody.firstChild) checkTbody.removeChild(checkTbody.firstChild);
+      checks.forEach(function (c) {
+        var tr = document.createElement('tr');
+        var tdMark = document.createElement('td');
+        tdMark.className = 'mark mark-' + c.status;
+        tdMark.textContent = c.status === 'ok' ? '○' : (c.status === 'ng' ? '×' : '—');
+        tr.appendChild(tdMark);
+        var tdLabel = document.createElement('td');
+        tdLabel.textContent = c.label;
+        tr.appendChild(tdLabel);
+        var tdDetail = document.createElement('td');
+        tdDetail.textContent = c.detail;
+        tr.appendChild(tdDetail);
+        checkTbody.appendChild(tr);
+      });
+    }
+    updateChecks();
+
+    // --- 仕訳（手修正UI、Day 4） ---
+    var accountSection = document.createElement('section');
+    accountSection.className = 'accounts';
+    var accountTitle = document.createElement('h3');
+    accountTitle.textContent = '仕訳（手修正）';
+    accountSection.appendChild(accountTitle);
+    var accountNote = document.createElement('p');
+    accountNote.className = 'note';
+    accountNote.textContent = '請求書1件＝仕訳1行です。借方は経費科目の一覧から選び、貸方は未払金で固定しています（修正できます）。';
+    accountSection.appendChild(accountNote);
+
+    var debitField = document.createElement('div');
+    debitField.className = 'account-field';
+    var debitLabel = document.createElement('label');
+    debitLabel.textContent = '借方（経費科目）';
+    debitField.appendChild(debitLabel);
+    var debitSelect = document.createElement('select');
+    debitSelect.setAttribute('aria-label', '借方（経費科目）');
+    var placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = '経費科目を選択してください';
+    debitSelect.appendChild(placeholder);
+    EXPENSE_ACCOUNTS.forEach(function (a) {
+      var opt = document.createElement('option');
+      opt.value = a.name;
+      opt.textContent = a.name;
+      debitSelect.appendChild(opt);
+    });
+    debitSelect.addEventListener('change', function () {
+      state.debitAccount = debitSelect.value;
+      var found = null;
+      EXPENSE_ACCOUNTS.forEach(function (a) { if (a.name === debitSelect.value) found = a; });
+      debitExample.textContent = found ? '例：' + found.example : '';
+    });
+    debitField.appendChild(debitSelect);
+    var debitExample = document.createElement('p');
+    debitExample.className = 'account-example';
+    debitField.appendChild(debitExample);
+    accountSection.appendChild(debitField);
+
+    var creditField = document.createElement('div');
+    creditField.className = 'account-field';
+    var creditLabel = document.createElement('label');
+    creditLabel.textContent = '貸方';
+    creditField.appendChild(creditLabel);
+    var creditInput = document.createElement('input');
+    creditInput.type = 'text';
+    creditInput.value = state.creditAccount;
+    creditInput.setAttribute('aria-label', '貸方');
+    creditInput.addEventListener('input', function () {
+      state.creditAccount = creditInput.value;
+    });
+    creditField.appendChild(creditInput);
+    accountSection.appendChild(creditField);
+
+    card.appendChild(accountSection);
+
     var details = document.createElement('details');
     details.className = 'extracted-text';
     var summary = document.createElement('summary');
@@ -201,5 +340,67 @@
     pre.textContent = fullText;
     details.appendChild(pre);
     card.appendChild(details);
+  }
+
+  // CSVダウンロード（マネーフォワード形式）
+  // 要素がない場合は何もしない（index.html にCSVセクションがある前提）。
+  var csvButton = document.getElementById('csv-download');
+  var csvStatus = document.getElementById('csv-status');
+  if (csvButton && csvStatus) {
+  csvButton.addEventListener('click', function () {
+    var cards = Array.prototype.slice.call(resultsEl.querySelectorAll('.file-card'));
+    var invoices = [];
+    cards.forEach(function (card) {
+      var st = card._invoiceState;
+      if (!st) return;
+      var fileName = '';
+      var h = card.querySelector('h2');
+      if (h) fileName = h.textContent;
+      invoices.push({
+        fileName: fileName,
+        values: st.values,
+        debitAccount: st.debitAccount,
+        creditAccount: st.creditAccount
+      });
+    });
+    if (invoices.length === 0) {
+      csvStatus.textContent = '請求書PDFを読み込んでください。';
+      csvStatus.className = 'csv-status error';
+      return;
+    }
+    var result = MoneyForwardCsv.build(invoices);
+    if (!result.bytes) {
+      csvStatus.textContent = 'CSVの文字コード変換が読み込めていません。ページを再読み込みしてください。';
+      csvStatus.className = 'csv-status error';
+      return;
+    }
+    if (result.rowCount === 0) {
+      var reasons = result.skipped.map(function (s) {
+        return (s.fileName || '請求書') + '：' + s.reason;
+      }).join('／');
+      csvStatus.textContent = '出力できる請求書がありません。' + reasons;
+      csvStatus.className = 'csv-status error';
+      return;
+    }
+    var blob = new Blob([result.bytes], { type: 'text/csv;charset=shift_jis' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = result.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    var msg = result.invoiceCount + '件の請求書を出力しました（'
+      + result.rowCount + '行、合計 ' + result.totalAmount.toLocaleString('ja-JP')
+      + '円）。ファイル名：' + result.filename;
+    if (result.skipped.length) {
+      msg += ' 出力しなかった請求書：' + result.skipped.map(function (s) {
+        return (s.fileName || '請求書') + '（' + s.reason + '）';
+      }).join('／');
+    }
+    csvStatus.textContent = msg;
+    csvStatus.className = 'csv-status ok';
+  });
   }
 })();

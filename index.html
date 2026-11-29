@@ -22,6 +22,12 @@
       <p class="note">対応：テキストPDFのみ。スキャンPDF・画像PDFは未対応です。複数ファイル対応。</p>
     </div>
   </section>
+  <section id="csv-area">
+    <h2>CSVダウンロード</h2>
+    <p class="note">読み込んだ請求書をマネーフォワード形式のCSVにまとめてダウンロードします。1件＝1仕訳（10％と8％が混在する請求書は、同じ取引Noの複合仕訳になります）。文字コードはShift_JISです。</p>
+    <button id="csv-download" type="button">マネーフォワード形式でCSVダウンロード</button>
+    <p id="csv-status" class="csv-status" aria-live="polite"></p>
+  </section>
   <section id="results" aria-live="polite"></section>
 </main>
 <footer>
@@ -29,6 +35,9 @@
 </footer>
 <script src="vendor/pdf.min.js"></script>
 <script src="extract.js"></script>
+<script src="check.js"></script>
+<script src="vendor/shiftjis.js"></script>
+<script src="csv.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
