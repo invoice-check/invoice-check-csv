@@ -1,6 +1,7 @@
 /* Day 1〜4：PDF読み込み（ドラッグ＆ドロップ／ファイル選択）、
  * PDF.jsによるテキスト抽出（Day 2）、項目抽出結果の表示（Day 3）、
  * ○×チェック判定と手修正UI・仕訳入力（Day 4）。
+ * 第2週 Day 1（11/30）：履歴のローカル保存＋月3件の無料枠カウント。
  * すべての処理はブラウザ内で完結する。PDFや抽出データを外部へ送信しない。
  */
 (function () {
@@ -9,6 +10,130 @@
   var dropZone = document.getElementById('drop-zone');
   var fileInput = document.getElementById('file-input');
   var resultsEl = document.getElementById('results');
+
+  // 第2週 Day 1：利用状況・履歴の表示要素（index.html にある前提。なければ表示だけ行わない）。
+  var freeCountEl = document.getElementById('free-count');
+  var paywallEl = document.getElementById('paywall-notice');
+  var historyListEl = document.getElementById('history-list');
+  var historyEmptyEl = document.getElementById('history-empty');
+  var historyClearBtn = document.getElementById('history-clear');
+
+  // 履歴・無料枠の保存先。localStorageが使えない場合はメモリ内だけに保存する
+  // （ブラウザを閉じると消える。その場合は履歴・カウントはセッション内のみ有効）。
+  var memoryStorage = (function () {
+    var data = {};
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+      setItem: function (k, v) { data[k] = String(v); },
+      removeItem: function (k) { delete data[k]; }
+    };
+  })();
+  function getStorage() {
+    try {
+      var s = window.localStorage;
+      s.setItem('__invoice-check-test__', '1');
+      s.removeItem('__invoice-check-test__');
+      return s;
+    } catch (e) {
+      return null;
+    }
+  }
+  var storage = getStorage() || memoryStorage;
+
+  // 今月の利用件数を表示し、無料枠を使い切っている場合は料金案内を表示する。
+  function updateUsageDisplay() {
+    if (!freeCountEl) return;
+    var used = InvoiceHistory.countThisMonth(InvoiceHistory.loadUsage(storage), new Date());
+    freeCountEl.textContent = InvoiceHistory.formatCount(used);
+    if (paywallEl) paywallEl.hidden = used < InvoiceHistory.FREE_LIMIT;
+  }
+
+  // 無料枠を使い切っているときに料金案内を表示する（文面のみ。リンクは12/1分）。
+  function showPaywall() {
+    if (paywallEl) paywallEl.hidden = false;
+    updateUsageDisplay();
+  }
+
+  // チェック日時（ISO文字列）を「YYYY/MM/DD HH:MM」（ローカル時刻）で表示する。
+  function formatCheckedAt(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso || '';
+    function p(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) +
+      ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  // 履歴一覧を描画する（新しいものが上）。
+  function renderHistory() {
+    if (!historyListEl) return;
+    var entries = InvoiceHistory.loadHistory(storage);
+    while (historyListEl.firstChild) historyListEl.removeChild(historyListEl.firstChild);
+    if (historyEmptyEl) historyEmptyEl.style.display = entries.length ? 'none' : '';
+    entries.slice().reverse().forEach(function (entry) {
+      var item = document.createElement('div');
+      item.className = 'history-item';
+
+      var head = document.createElement('p');
+      head.className = 'history-head';
+      head.textContent = formatCheckedAt(entry.checkedAt) + '　' + (entry.fileName || '');
+      item.appendChild(head);
+
+      var meta = document.createElement('p');
+      meta.className = 'history-meta';
+      var parts = [];
+      if (entry.issuerName) parts.push('発行者：' + entry.issuerName);
+      if (entry.transactionDate) parts.push('取引日：' + entry.transactionDate);
+      if (entry.registrationNumber) parts.push('登録番号：' + entry.registrationNumber);
+      if (entry.totalAmount) parts.push('合計：' + entry.totalAmount + '円');
+      meta.textContent = parts.join('　') || '—';
+      item.appendChild(meta);
+
+      var sum = document.createElement('p');
+      sum.className = 'history-summary';
+      var s = entry.summary || { ok: 0, ng: 0, na: 0 };
+      sum.textContent = '判定 ○ ' + s.ok + '件 ／ × ' + s.ng + '件' + (s.na ? ' ／ — ' + s.na + '件' : '');
+      item.appendChild(sum);
+
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'history-delete';
+      del.textContent = '削除';
+      del.setAttribute('aria-label', 'この履歴を削除');
+      del.addEventListener('click', function () {
+        InvoiceHistory.deleteEntry(storage, entry.id);
+        renderHistory();
+      });
+      item.appendChild(del);
+
+      historyListEl.appendChild(item);
+    });
+  }
+
+  if (historyClearBtn) {
+    historyClearBtn.addEventListener('click', function () {
+      if (typeof window.confirm === 'function' &&
+          !window.confirm('チェック履歴をすべて削除します。よろしいですか？')) return;
+      InvoiceHistory.clearHistory(storage);
+      renderHistory();
+    });
+  }
+
+  // チェック完了時に履歴を保存する。手修正前の抽出値と判定のスナップショット。
+  // テキストが抽出できないPDF・読み込みエラーはチェック未完了のため保存しない。
+  function saveHistoryForCard(card) {
+    var st = card._invoiceState;
+    if (!st) return;
+    var checks = st.lastChecks || InvoiceChecker.checkInvoice(st.values);
+    var summary = st.lastSummary || InvoiceChecker.summarize(checks);
+    var now = new Date();
+    var fileName = '';
+    var h = card.querySelector('h2');
+    if (h) fileName = h.textContent;
+    var entry = InvoiceHistory.makeEntry(fileName, st.values, checks, summary, now);
+    InvoiceHistory.recordCheck(storage, entry, now);
+    updateUsageDisplay();
+    renderHistory();
+  }
 
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
 
@@ -62,11 +187,20 @@
 
   function handleFiles(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
+    // 無料枠のゲート：今月のチェック件数＋このバッチで受け付け済みの件数で判定する。
+    // 枠を使い切っているファイルはチェックを開始せず、料金案内を表示する。
+    var acceptedInBatch = 0;
     files.forEach(function (file) {
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
         renderError(file.name, 'PDFファイルを選択してください。');
         return;
       }
+      var used = InvoiceHistory.countThisMonth(InvoiceHistory.loadUsage(storage), new Date()) + acceptedInBatch;
+      if (used >= InvoiceHistory.FREE_LIMIT) {
+        showPaywall();
+        return;
+      }
+      acceptedInBatch++;
       processPdf(file);
     });
   }
@@ -101,6 +235,7 @@
         renderUnreadable(card);
       } else {
         renderExtracted(card, fullText);
+        saveHistoryForCard(card);
       }
     }).catch(function (err) {
       card.removeChild(status);
@@ -252,6 +387,9 @@
     function updateChecks() {
       var checks = InvoiceChecker.checkInvoice(state.values);
       var s = InvoiceChecker.summarize(checks);
+      // 履歴保存用に、表示中の判定を状態に保持する。
+      state.lastChecks = checks;
+      state.lastSummary = s;
       summaryEl.textContent = '○ ' + s.ok + '件 ／ × ' + s.ng + '件' +
         (s.na ? ' ／ — ' + s.na + '件' : '') +
         (s.allOk ? ' — すべてのチェックが○です。' : ' — ×の項目を確認・修正してください。');
@@ -403,4 +541,8 @@
     csvStatus.className = 'csv-status ok';
   });
   }
+
+  // 第2週 Day 1：初期表示（今月の利用件数と履歴一覧）。
+  updateUsageDisplay();
+  renderHistory();
 })();

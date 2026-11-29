@@ -22,6 +22,18 @@
       <p class="note">対応：テキストPDFのみ。スキャンPDF・画像PDFは未対応です。複数ファイル対応。</p>
     </div>
   </section>
+  <section id="usage-area">
+    <h2>今月の利用状況</h2>
+    <p id="free-count" class="free-count" aria-live="polite">今月 0/3件</p>
+    <p id="paywall-notice" class="paywall-notice" hidden>今月の無料枠（月3件）を使い切りました。月額¥500の有料プランにすると、チェックが無制限になります。</p>
+  </section>
+  <section id="history-area">
+    <h2>チェック履歴</h2>
+    <p class="note">チェックした請求書の履歴は、このブラウザ内にだけ保存されます。サーバーには送信されません。</p>
+    <p id="history-empty" class="note">まだ履歴がありません。</p>
+    <div id="history-list"></div>
+    <button id="history-clear" type="button">履歴をすべて削除</button>
+  </section>
   <section id="csv-area">
     <h2>CSVダウンロード</h2>
     <p class="note">読み込んだ請求書をマネーフォワード形式のCSVにまとめてダウンロードします。1件＝1仕訳（10％と8％が混在する請求書は、同じ取引Noの複合仕訳になります）。文字コードはShift_JISです。</p>
@@ -38,6 +50,7 @@
 <script src="check.js"></script>
 <script src="vendor/shiftjis.js"></script>
 <script src="csv.js"></script>
+<script src="history.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

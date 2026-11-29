@@ -126,6 +126,53 @@ table.checks-table td.mark {
 /* Day 4：仕訳（手修正UI） */
 .accounts { margin-top: 20px; }
 
+/* 第2週 Day 1：利用状況・履歴 */
+#usage-area, #history-area {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 16px;
+  margin-top: 24px;
+}
+#usage-area h2, #history-area h2 { font-size: 1.1rem; margin: 0 0 8px; }
+.free-count { font-weight: bold; margin: 0; }
+.paywall-notice {
+  color: #7a3b00;
+  background: #fff4e5;
+  border: 1px solid #f2c48d;
+  border-radius: 4px;
+  padding: 12px;
+  margin: 12px 0 0;
+}
+.history-item {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.history-item p { margin: 0 0 4px; }
+.history-head { font-weight: bold; }
+.history-meta, .history-summary { font-size: 0.9rem; color: #555; }
+.history-delete {
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 4px 12px;
+  cursor: pointer;
+}
+.history-delete:hover { background: #f0f0ee; }
+#history-clear {
+  background: #fff;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+  font: inherit;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+#history-clear:hover { background: #f0f0ee; }
+
 /* CSVダウンロード（マネーフォワード形式） */
 #csv-area {
   background: #fff;
