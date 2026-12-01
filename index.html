@@ -25,7 +25,14 @@
   <section id="usage-area">
     <h2>今月の利用状況</h2>
     <p id="free-count" class="free-count" aria-live="polite">今月 0/3件</p>
+    <p id="paid-status" class="paid-status" aria-live="polite" hidden></p>
     <p id="paywall-notice" class="paywall-notice" hidden>今月の無料枠（月3件）を使い切りました。月額¥500の有料プランにすると、チェックが無制限になります。</p>
+    <div id="unlock-area">
+      <label for="unlock-code">解除コード</label>
+      <input type="text" id="unlock-code" placeholder="解除コードを入力してください" autocomplete="off">
+      <button id="unlock-activate" type="button">有効化</button>
+      <p id="unlock-message" class="unlock-message" aria-live="polite"></p>
+    </div>
   </section>
   <section id="history-area">
     <h2>チェック履歴</h2>
@@ -51,6 +58,7 @@
 <script src="vendor/shiftjis.js"></script>
 <script src="csv.js"></script>
 <script src="history.js"></script>
+<script src="unlock.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

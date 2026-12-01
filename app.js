@@ -2,6 +2,7 @@
  * PDF.jsによるテキスト抽出（Day 2）、項目抽出結果の表示（Day 3）、
  * ○×チェック判定と手修正UI・仕訳入力（Day 4）。
  * 第2週 Day 1（11/30）：履歴のローカル保存＋月3件の無料枠カウント。
+ * 第2週 Day 3（12/2）：解除コード入力＋有料有効化（30日間、ブラウザ内のみ）。
  * すべての処理はブラウザ内で完結する。PDFや抽出データを外部へ送信しない。
  */
 (function () {
@@ -17,6 +18,12 @@
   var historyListEl = document.getElementById('history-list');
   var historyEmptyEl = document.getElementById('history-empty');
   var historyClearBtn = document.getElementById('history-clear');
+
+  // 第2週 Day 3：有料状態の表示・解除コード入力の要素。
+  var paidStatusEl = document.getElementById('paid-status');
+  var unlockCodeInput = document.getElementById('unlock-code');
+  var unlockActivateBtn = document.getElementById('unlock-activate');
+  var unlockMessageEl = document.getElementById('unlock-message');
 
   // 履歴・無料枠の保存先。localStorageが使えない場合はメモリ内だけに保存する
   // （ブラウザを閉じると消える。その場合は履歴・カウントはセッション内のみ有効）。
@@ -40,18 +47,84 @@
   }
   var storage = getStorage() || memoryStorage;
 
-  // 今月の利用件数を表示し、無料枠を使い切っている場合は料金案内を表示する。
-  function updateUsageDisplay() {
-    if (!freeCountEl) return;
-    var used = InvoiceHistory.countThisMonth(InvoiceHistory.loadUsage(storage), new Date());
-    freeCountEl.textContent = InvoiceHistory.formatCount(used);
-    if (paywallEl) paywallEl.hidden = used < InvoiceHistory.FREE_LIMIT;
+  // 料金案内に決済リンクを付ける（第2週 Day 3）。
+  // PAYMENT_URL が空欄の場合は文面のみのままにする。
+  // リンクURLは history.js の PAYMENT_URL を参照し、直書きしない。
+  // 現時点では空欄（本番リンクは未作成）のため、リンクは出ない。
+  function ensurePaywallLink() {
+    if (!paywallEl || !InvoiceHistory.PAYMENT_URL) return;
+    if (paywallEl.querySelector('a')) return;
+    var link = document.createElement('a');
+    link.href = InvoiceHistory.PAYMENT_URL;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '決済リンクで有料プランに申し込む';
+    paywallEl.appendChild(document.createTextNode(' '));
+    paywallEl.appendChild(link);
   }
 
-  // 無料枠を使い切っているときに料金案内を表示する（文面のみ。リンクは12/1分）。
+  // 今月の利用件数を表示し、無料枠を使い切っている場合は料金案内を表示する。
+  // 有料状態のときは「有料プラン有効中（YYYY年MM月DD日まで）」を表示し、
+  // 無料枠の件数表示と料金案内は出さない。
+  function updateUsageDisplay() {
+    var paid = InvoiceUnlock.getPaidStatus(storage, new Date());
+    if (paid.active) {
+      if (paidStatusEl) {
+        paidStatusEl.hidden = false;
+        paidStatusEl.textContent = '有料プラン有効中（' +
+          InvoiceUnlock.formatPaidUntil(paid.paid.expiresAt) + 'まで）';
+      }
+      if (freeCountEl) freeCountEl.hidden = true;
+      if (paywallEl) paywallEl.hidden = true;
+      return;
+    }
+    if (paidStatusEl) paidStatusEl.hidden = true;
+    if (!freeCountEl) return;
+    freeCountEl.hidden = false;
+    var used = InvoiceHistory.countThisMonth(InvoiceHistory.loadUsage(storage), new Date());
+    freeCountEl.textContent = InvoiceHistory.formatCount(used);
+    if (paywallEl) {
+      paywallEl.hidden = used < InvoiceHistory.FREE_LIMIT;
+      if (!paywallEl.hidden) ensurePaywallLink();
+    }
+  }
+
+  // 無料枠を使い切っているときに料金案内を表示する（文面＋決済リンク。リンクは12/1分）。
   function showPaywall() {
-    if (paywallEl) paywallEl.hidden = false;
+    if (paywallEl) {
+      paywallEl.hidden = false;
+      ensurePaywallLink();
+    }
     updateUsageDisplay();
+  }
+
+  // 解除コードの有効化（第2週 Day 3）。何回でも再入力できる。
+  function activateUnlockCode() {
+    if (!unlockCodeInput) return;
+    var result = InvoiceUnlock.activatePaid(storage, unlockCodeInput.value, new Date());
+    if (result.ok) {
+      if (unlockMessageEl) {
+        unlockMessageEl.textContent = '有料プランが有効になりました。' +
+          InvoiceUnlock.formatPaidUntil(result.paid.expiresAt) +
+          'までチェック無制限でご利用いただけます。';
+        unlockMessageEl.className = 'unlock-message ok';
+      }
+      unlockCodeInput.value = '';
+    } else {
+      if (unlockMessageEl) {
+        unlockMessageEl.textContent = result.error;
+        unlockMessageEl.className = 'unlock-message error';
+      }
+    }
+    updateUsageDisplay();
+  }
+  if (unlockActivateBtn) {
+    unlockActivateBtn.addEventListener('click', activateUnlockCode);
+  }
+  if (unlockCodeInput) {
+    unlockCodeInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); activateUnlockCode(); }
+    });
   }
 
   // チェック日時（ISO文字列）を「YYYY/MM/DD HH:MM」（ローカル時刻）で表示する。
@@ -130,7 +203,14 @@
     var h = card.querySelector('h2');
     if (h) fileName = h.textContent;
     var entry = InvoiceHistory.makeEntry(fileName, st.values, checks, summary, now);
-    InvoiceHistory.recordCheck(storage, entry, now);
+    // 有料期間中のチェックは無料枠のカウンタを消費しない
+    // （消費すると、期限切れ直後に無料枠が0になってしまうため）。
+    // 履歴そのものは有料・無料にかかわらず保存する。
+    if (InvoiceUnlock.isUnlimited(storage, now)) {
+      InvoiceHistory.addHistoryEntry(storage, entry);
+    } else {
+      InvoiceHistory.recordCheck(storage, entry, now);
+    }
     updateUsageDisplay();
     renderHistory();
   }
@@ -189,6 +269,8 @@
     var files = Array.prototype.slice.call(fileList || []);
     // 無料枠のゲート：今月のチェック件数＋このバッチで受け付け済みの件数で判定する。
     // 枠を使い切っているファイルはチェックを開始せず、料金案内を表示する。
+    // 有料状態（第2週 Day 3）のときは無制限のため、ゲートを迂回する。
+    var unlimited = InvoiceUnlock.isUnlimited(storage, new Date());
     var acceptedInBatch = 0;
     files.forEach(function (file) {
       if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
@@ -196,7 +278,7 @@
         return;
       }
       var used = InvoiceHistory.countThisMonth(InvoiceHistory.loadUsage(storage), new Date()) + acceptedInBatch;
-      if (used >= InvoiceHistory.FREE_LIMIT) {
+      if (!unlimited && used >= InvoiceHistory.FREE_LIMIT) {
         showPaywall();
         return;
       }

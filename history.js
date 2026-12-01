@@ -67,18 +67,27 @@
     return countThisMonth(usage, now) < FREE_LIMIT;
   }
 
-  // チェック完了時に呼ぶ。履歴に1件追加し、月別カウンタを+1する。
-  // 履歴削除ではカウンタは減らない（recordCheck 以外でカウンタは増えない）。
-  function recordCheck(storage, entry, now) {
+  // 履歴に1件追加するだけ。無料枠カウンタには触れない。
+  // 有料期間中のチェックは無料枠を消費しないための分離
+  // （消費すると、期限切れ直後に無料枠が0になって
+  // 「期限切れ後は無料枠に戻る」が成り立たなくなるため）。
+  function addHistoryEntry(storage, entry) {
     var entries = loadHistory(storage);
     entries.push(entry);
     saveHistory(storage, entries);
+    return entries;
+  }
+
+  // チェック完了時に呼ぶ。履歴に1件追加し、月別カウンタを+1する。
+  // 履歴削除ではカウンタは減らない（recordCheck 以外でカウンタは増えない）。
+  function recordCheck(storage, entry, now) {
+    addHistoryEntry(storage, entry);
     var usage = loadUsage(storage);
     var key = monthKey(now || new Date());
     var cur = Number(usage[key]);
     usage[key] = (isNaN(cur) ? 0 : cur) + 1;
     saveUsage(storage, usage);
-    return { entries: entries, usage: usage };
+    return { entries: loadHistory(storage), usage: usage };
   }
 
   function deleteEntry(storage, id) {
@@ -127,6 +136,7 @@
     saveUsage: saveUsage,
     countThisMonth: countThisMonth,
     canCheck: canCheck,
+    addHistoryEntry: addHistoryEntry,
     recordCheck: recordCheck,
     deleteEntry: deleteEntry,
     clearHistory: clearHistory,
